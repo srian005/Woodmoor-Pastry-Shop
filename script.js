@@ -523,7 +523,6 @@ const seasonalProducts = {
     ]
 };
 
-
 // Display Products
 function displayProducts() {
     const productList = document.getElementById("product-list");
@@ -571,24 +570,48 @@ function displayProducts() {
 
             let optionsDisplay = "";
 
+            // Display regular product options
             if (product.options) {
                 optionsDisplay = `
                     <p>Options: ${product.options.join(" / ")}</p>
                 `;
             }
 
+            // Display filling selector for filling cakes
             if (product.fillingOptions) {
                 optionsDisplay = `
-                    <p>Filling Options: ${
-                        Object.keys(product.fillingOptions).join(", ")
-                    }</p>
+                    <label for="filling-${product.id}">
+                        Choose a filling:
+                    </label>
+
+                    <select
+                        id="filling-${product.id}"
+                        onchange="updateFillingPrice('${product.id}')"
+                    >
+                        <option value="">Select a filling</option>
+
+                        ${Object.keys(product.fillingOptions).map(function(filling) {
+                            return `
+                                <option value="${filling}">
+                                    ${filling} (+$${product.fillingOptions[filling].toFixed(2)})
+                                </option>
+                            `;
+                        }).join("")}
+                    </select>
+
+                    <p class="advance-order-note">
+                        * This product requires an advance order of ${product.advanceDays} days.
+                    </p>
                 `;
             }
 
-            // Show a flavor dropdown for Specialty Cakes
+            // Display specialty cake flavor selector
             if (product.id === "Specialty Cakes") {
                 optionsDisplay = `
-                    <label for="flavor-${product.id}">Choose a flavor:</label>
+                    <label for="flavor-${product.id}">
+                        Choose a flavor:
+                    </label>
+
                     <select id="flavor-${product.id}">
                         <option value="">Select a flavor</option>
                         <option value="Vanilla">Vanilla</option>
@@ -597,20 +620,6 @@ function displayProducts() {
                         <option value="Lemon">Lemon</option>
                         <option value="Marble">Marble</option>
                     </select>
-                `;
-            }
-
-            if (product.options) {
-                optionsDisplay = `
-                    <p>Options: ${product.options.join(" / ")}</p>
-                `;
-            }
-
-            if (product.fillingOptions) {
-                optionsDisplay = `
-                    <p>Filling Options: ${
-                        Object.keys(product.fillingOptions).join(", ")
-                    }</p>
                 `;
             }
 
@@ -628,7 +637,12 @@ function displayProducts() {
 
                 ${optionsDisplay}
 
-                <p class="product-price">${priceDisplay}</p>
+                <p
+                    class="product-price"
+                    id="price-${product.id}"
+                >
+                    ${priceDisplay}
+                </p>
 
                 <p class="product-stock">
                     ${
@@ -654,50 +668,139 @@ function displayProducts() {
     });
 }
 
+// Update cake price when a filling is selected
+function updateFillingPrice(productId) {
+
+    // Find the selected product
+    const product = products.find(function(item) {
+        return item.id === productId;
+    });
+
+    if (!product || !product.fillingOptions) {
+        return;
+    }
+
+    // Get the selected filling
+    const fillingSelector = document.getElementById(
+        `filling-${productId}`
+    );
+
+    const selectedFilling = fillingSelector.value;
+
+    // Start with the base price
+    let updatedPrice = product.price;
+
+    // Add the filling surcharge if a filling was selected
+    if (selectedFilling) {
+        updatedPrice += product.fillingOptions[selectedFilling];
+    }
+
+    // Update the displayed price
+    const priceDisplay = document.getElementById(
+        `price-${productId}`
+    );
+
+    priceDisplay.textContent = `$${updatedPrice.toFixed(2)}`;
+}
+
 /**
  * Adds a selected product to the shopping cart.
  * @param {string} productId - The ID of the product to add to the cart.
  */
 function addToCart(productId) {
-    // Search regular and seasonal products
-    const allSeasonalProducts = Object.values(seasonalProducts).flat();
-
-    const product = [...products, ...allSeasonalProducts].find(function(item) {
-        return item.id === productId;
-    });
+    // Find the selected product.
+    const product = products.find(item => item.id === productId) ||
+        Object.values(seasonalProducts).flat().find(
+            item => item.id === productId
+        );
 
     if (!product) {
         alert("Product not found.");
         return;
     }
 
-    if (product.inventory <= 0) {
-        alert("Sorry, this product is out of stock.");
+    // Check whether the product has a filling selector.
+    let selectedFilling = null;
+    let unitPrice = product.price;
+
+    if (product.fillingOptions) {
+        const fillingSelector = document.getElementById(
+            `filling-${product.id}`
+        );
+
+        selectedFilling = fillingSelector.value;
+
+        // Require the customer to select a filling.
+        if (!selectedFilling) {
+            alert("Please select a filling before adding this cake.");
+            return;
+        }
+
+        // Add the filling surcharge to the cake's base price.
+        unitPrice += product.fillingOptions[selectedFilling];
+    }
+
+    // Count all quantities of this product already in the cart.
+    const quantityInCart = cart
+        .filter(item => item.product.id === productId)
+        .reduce((total, item) => total + item.quantity, 0);
+
+    // Check inventory.
+    if (quantityInCart >= product.inventory) {
+        alert("Sorry, you have reached the available inventory limit.");
         return;
     }
 
-    const cartItem = cart.find(function(item) {
-        return item.product.id === productId;
-    });
+    // Find an existing cart item with the same product AND filling.
+    const existingItem = cart.find(item =>
+        item.product.id === productId &&
+        item.filling === selectedFilling
+    );
 
-    if (cartItem) {
-        if (cartItem.quantity < product.inventory) {
-            cartItem.quantity++;
-        } else {
-            alert("You have reached the maximum available quantity for this product.");
-            return;
-        }
+    if (existingItem) {
+        existingItem.quantity++;
     } else {
+        // Create a separate cart item for this customization.
         cart.push({
             product: product,
-            quantity: 1
+            quantity: 1,
+            filling: selectedFilling,
+            unitPrice: unitPrice
         });
     }
 
-    alert(`${product.name} has been added to your cart.`);
-    updateCartDisplay();
+    alert(`${product.name} added to cart!`);
 
+    updateCartDisplay();
     displayCart();
+}
+
+function updateFillingPrice(productId) {
+    const product = products.find(
+        item => item.id === productId
+    );
+
+    const fillingSelector = document.getElementById(
+        `filling-${productId}`
+    );
+
+    const priceDisplay = document.getElementById(
+        `price-${productId}`
+    );
+
+    if (!product || !fillingSelector || !priceDisplay) {
+        return;
+    }
+
+    const selectedFilling = fillingSelector.value;
+
+    let price = product.price;
+
+    if (selectedFilling) {
+        price += product.fillingOptions[selectedFilling];
+    }
+
+    priceDisplay.textContent = `$${price.toFixed(2)}`;
 }
 
 /**
@@ -714,14 +817,10 @@ function displayCart() {
         return;
     }
 
-    // Create a discount row if it does not already exist.
-    let discountRow = document.getElementById("cart-discount-row");
+    const discountRow = document.getElementById("cart-discount-row");
 
-    if (!discountRow && totalsContainer) {
-        discountRow = document.createElement("p");
-        discountRow.id = "cart-discount-row";
-        discountRow.textContent = "Reward discount: $0.00";
-        totalsContainer.appendChild(discountRow);
+    if (discountRow) {
+        discountRow.remove();
     }
 
     cartItems.innerHTML = "";
@@ -747,29 +846,32 @@ function displayCart() {
     // Display each item in the cart.
     cart.forEach(function(item, index) {
         const product = item.product;
+        const unitPrice = item.unitPrice ?? product.price;
+
         const cartRow = document.createElement("div");
         cartRow.className = "cart-item-row";
 
-        if (product.price === null) {
+        if (unitPrice === null) {
             hasUnpricedItems = true;
         } else if (!item.isFree) {
-            subtotal += product.price * item.quantity;
+            subtotal += unitPrice * item.quantity;
         }
 
-        const itemTotal = product.price === null
+        const itemTotal = unitPrice === null
             ? "TBD"
             : "$" + (
-                item.isFree ? 0 : product.price * item.quantity
+                item.isFree ? 0 : unitPrice * item.quantity
             ).toFixed(2);
 
         const priceLabel = item.isFree
             ? "FREE — spinner reward"
-            : product.price === null
+            : unitPrice === null
                 ? "TBD"
-                : "$" + product.price.toFixed(2);
+                : "$" + unitPrice.toFixed(2);
 
         cartRow.innerHTML = `
             <h3>${product.name}</h3>
+            ${item.filling ? `<p>Filling: ${item.filling}</p>` : ""}
             ${item.isFree ? "<p><strong>Reward item — free</strong></p>" : ""}
             <p>Price per item: ${priceLabel}</p>
             <p>Item total: ${itemTotal}</p>
@@ -837,6 +939,8 @@ function displayCart() {
         cartItems.appendChild(cartRow);
     });
 
+    const tax = subtotal * 0.06;
+    const total = subtotal + tax;
     // Preserve TBD totals when an item has no listed price.
     if (hasUnpricedItems) {
         subtotalDisplay.textContent = "TBD";
@@ -869,21 +973,61 @@ function updateCartDisplay() {
 /**
  * Checks that a pickup date is selected and is not in the past.
  */
+/**
+ * Validates the pickup date based on the advance
+ * ordering requirements of products in the cart.
+ */
 function validatePickupDate() {
     const pickupDate = document.getElementById("pickup-date").value;
 
+    // Require a pickup date.
     if (pickupDate === "") {
         alert("Please select a pickup date.");
         return false;
     }
 
+    // Convert the selected date into a Date object.
     const selectedDate = new Date(pickupDate + "T00:00:00");
 
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
+    // Prevent pickup dates in the past.
     if (selectedDate < today) {
-        alert("Pickup date cannot be in the past. Please choose today or a future date.");
+        alert("Pickup date cannot be in the past.");
+        return false;
+    }
+
+    // Determine the longest advance order requirement.
+    let requiredDays = 0;
+
+    cart.forEach(function(item) {
+        if (item.product.advanceOrder) {
+            requiredDays = Math.max(
+                requiredDays,
+                item.product.advanceDays || 0
+            );
+        }
+    });
+
+    // Calculate the earliest available pickup date.
+    const earliestPickup = new Date(today);
+
+    earliestPickup.setDate(
+        earliestPickup.getDate() + requiredDays
+    );
+
+    // Enforce advance ordering requirements.
+    if (selectedDate < earliestPickup) {
+        alert(
+            "Your order contains products that require " +
+            requiredDays +
+            " days of advance notice. " +
+            "The earliest available pickup date is " +
+            earliestPickup.toLocaleDateString("en-US") +
+            "."
+        );
+
         return false;
     }
 
@@ -928,31 +1072,37 @@ document.getElementById("checkout-form").addEventListener("submit", function(eve
     const orderNumber = "WPS-" + Date.now();
 
     // Calculate the subtotal, excluding free reward items.
+    // Check whether any ordered products have undetermined prices.
     const hasUnpricedItems = cart.some(function(item) {
-        return item.product.price === null && !item.isFree;
+        return (item.unitPrice ?? item.product.price) === null
+            && !item.isFree;
     });
 
+    // Calculate the subtotal using customized product prices.
     const orderSubtotal = cart.reduce(function(sum, item) {
-        if (item.isFree || item.product.price === null) {
+        const unitPrice = item.unitPrice ?? item.product.price;
+
+        if (item.isFree || unitPrice === null) {
             return sum;
         }
 
-        return sum + item.product.price * item.quantity;
+        return sum + unitPrice * item.quantity;
     }, 0);
 
-    // Apply the percentage reward discount.
-    const discountedSubtotal = orderSubtotal - discountAmount;
+    // Reward discounts are temporarily disabled.
+    const orderDiscount = 0;
 
-    // Calculate tax after the discount.
-    const orderTax = discountedSubtotal * 0.06;
-    const orderTotal = discountedSubtotal + orderTax;
+    // Calculate tax and final order total.
+    const orderTax = orderSubtotal * 0.06;
+    const orderTotal = orderSubtotal + orderTax;
 
     // Save the order items, including free reward items.
     const orderedItems = cart.map(function(item) {
         return {
             id: item.product.id,
             name: item.product.name,
-            price: item.product.price,
+            price: item.product.price ?? item.unitPrice,
+            filling: item.filling ?? null,
             quantity: item.quantity,
             isFree: Boolean(item.isFree),
             rewardItem: Boolean(item.rewardItem)
@@ -987,7 +1137,9 @@ document.getElementById("checkout-form").addEventListener("submit", function(eve
                 : item.price * item.quantity;
 
         itemDetails.textContent =
-            item.name + " x " + item.quantity +
+            item.name + 
+            (item.filling ? " (Filling: " + item.filling + ")" : "") +
+            " x " + item.quantity +
             (item.isFree
                 ? " — FREE REWARD ($0.00)"
                 : itemTotal === null
@@ -1003,7 +1155,6 @@ document.getElementById("checkout-form").addEventListener("submit", function(eve
     rewardDetails.innerHTML = `
         <h3>Order Total</h3>
         <p>Subtotal: $${orderSubtotal.toFixed(2)}</p>
-        <p>Reward discount: -$${discountAmount.toFixed(2)}</p>
         <p>Tax: $${orderTax.toFixed(2)}</p>
         <p><strong>Total: ${hasUnpricedItems
             ? "TBD"
@@ -1028,7 +1179,7 @@ document.getElementById("checkout-form").addEventListener("submit", function(eve
         pickupDate: pickupDate,
         items: orderedItems,
         subtotal: orderSubtotal,
-        discount: discountAmount,
+        discount: orderDiscount,
         tax: orderTax,
         total: hasUnpricedItems ? null : orderTotal,
         placedAt: new Date()
@@ -1040,6 +1191,8 @@ document.getElementById("checkout-form").addEventListener("submit", function(eve
     displayCart();
     updateCartDisplay();
     displayProducts();
+
+    showSection("confirmation");
 
 });
 
