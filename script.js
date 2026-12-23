@@ -721,6 +721,7 @@ function addToCart(productId) {
 
     // Check whether the product has a filling selector.
     let selectedFilling = null;
+    let selectedFlavor = null;
     let unitPrice = product.price;
 
     if (product.fillingOptions) {
@@ -740,6 +741,21 @@ function addToCart(productId) {
         unitPrice += product.fillingOptions[selectedFilling];
     }
 
+    // Retrieve and validate the specialty cake flavor 
+    if (product.id === "Specialty Cakes") {
+        const flavorSelector = document.getElementById(
+            `flavor-${product.id}`
+        );
+        
+        selectedFlavor = flavorSelector?.value || "";
+
+        //Require the customer to select a flavor for specialty cakes.
+        if (!selectedFlavor) {
+            alert("Please select a flavor before adding this specialty cake.");
+            return;
+        }
+    }
+
     // Count all quantities of this product already in the cart.
     const quantityInCart = cart
         .filter(item => item.product.id === productId)
@@ -754,7 +770,8 @@ function addToCart(productId) {
     // Find an existing cart item with the same product AND filling.
     const existingItem = cart.find(item =>
         item.product.id === productId &&
-        item.filling === selectedFilling
+        (item.filling ?? null) === selectedFilling &&
+        (item.flavor ?? null) === selectedFlavor
     );
 
     if (existingItem) {
@@ -765,6 +782,7 @@ function addToCart(productId) {
             product: product,
             quantity: 1,
             filling: selectedFilling,
+            flavor: selectedFlavor,
             unitPrice: unitPrice
         });
     }
@@ -872,6 +890,7 @@ function displayCart() {
         cartRow.innerHTML = `
             <h3>${product.name}</h3>
             ${item.filling ? `<p>Filling: ${item.filling}</p>` : ""}
+            ${item.flavor ? `<p>Flavor: ${item.flavor}</p>` : ""}
             ${item.isFree ? "<p><strong>Reward item — free</strong></p>" : ""}
             <p>Price per item: ${priceLabel}</p>
             <p>Item total: ${itemTotal}</p>
@@ -1101,8 +1120,9 @@ document.getElementById("checkout-form").addEventListener("submit", function(eve
         return {
             id: item.product.id,
             name: item.product.name,
-            price: item.product.price ?? item.unitPrice,
+            price: item.unitPrice ?? item.product.price,
             filling: item.filling ?? null,
+            flavor: item.flavor ?? null,
             quantity: item.quantity,
             isFree: Boolean(item.isFree),
             rewardItem: Boolean(item.rewardItem)
@@ -1139,6 +1159,7 @@ document.getElementById("checkout-form").addEventListener("submit", function(eve
         itemDetails.textContent =
             item.name + 
             (item.filling ? " (Filling: " + item.filling + ")" : "") +
+            (item.flavor ? " (Flavor: " + item.flavor + ")" : "") +
             " x " + item.quantity +
             (item.isFree
                 ? " — FREE REWARD ($0.00)"
@@ -1279,20 +1300,45 @@ function displayAdminDashboard() {
             const orderCard = document.createElement("div");
 
             const itemNames = order.items.map(function(item) {
-                return item.name + " x " + item.quantity;
-            }).join(", ");
 
-            // Check if any item in the order has a null price
-            const hasUnpricedItems = order.items.some(function(item) {
-                return item.price === null;
-            });
+                const fillingDetails = item.filling
+                    ? " (Filling: " + item.filling + ")"
+                    : "";
+
+                const flavorDetails = item.flavor
+                    ? " (Flavor: " + item.flavor + ")"
+                    : "";
+
+                const itemTotal = item.isFree
+                    ? "$0.00"
+                    : item.price === null
+                        ? "TBD"
+                        : "$" + (item.price * item.quantity).toFixed(2);
+                
+                return `
+                    <li>
+                        ${item.name}${fillingDetails}${flavorDetails} 
+                        x ${item.quantity} — ${itemTotal}
+                    </li>
+                `;
+            }).join("");
 
             orderCard.innerHTML = `
                 <h4>Order ${order.orderNumber}</h4>
                 <p>Customer: ${order.firstName} ${order.lastName}</p>
                 <p>Pickup Date: ${order.pickupDate}</p>
-                <p>Items: ${itemNames}</p>
-                <p>Total: ${hasUnpricedItems ? "TBD" : "$" + order.total.toFixed(2)}</p>
+                <p><strong>Items Ordered:</strong></p>
+                <ul>${itemNames}</ul>
+                <p>Subtotal: $${order.subtotal.toFixed(2)}</p>
+                <p>Tax: $${order.tax.toFixed(2)}</p>
+                <p><strong>Total: ${
+                    order.total === null
+                        ? "TBD"
+                        : "$" + order.total.toFixed(2)
+                }</strong></p>
+                <p>Order Notes / Allergy Information: ${
+                    order.notes || "None provided"
+                }</strong></p>
             `;
 
              // Create an order status selector
